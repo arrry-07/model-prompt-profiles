@@ -1,7 +1,7 @@
 # Model Prompt Profiles
 
 [![Validate Profiles](https://github.com/arrry-07/model-prompt-profiles/actions/workflows/validate.yml/badge.svg)](https://github.com/arrry-07/model-prompt-profiles/actions/workflows/validate.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange.svg)](LICENSE)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -100,4 +100,8 @@ Community PRs for additional concrete models (e.g., Claude 4.x, Qwen 3.x, GLM, L
 
 ## License
 
-[MIT](LICENSE).
+Current versions are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (see [NOTICE](NOTICE) for required attribution).
+
+- **Permitted (free)**: Personal study, research, experimentation, hobby projects, and other noncommercial purposes.
+- **Commercial use / resale**: Commercial use, paid redistribution, or closed-source commercial bundling requires a separate commercial license from the copyright holder (`arrry-07`). Please reach out via a GitHub issue to inquire.
+- **Historical commits**: Commits published prior to the license change were distributed under MIT; copies already obtained from those earlier commits remain governed by MIT for that snapshot.

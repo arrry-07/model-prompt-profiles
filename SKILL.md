@@ -1,5 +1,6 @@
 ---
 name: model-prompt-profiles
+license: PolyForm-Noncommercial-1.0.0
 description: "Model-specific prompt rewriting, drafting, and runtime guardrail skill backed by a per-concrete-model SSOT (`profiles.json` v3). Use when drafting, optimizing, or reviewing prompts targeted at a specific LLM (e.g., DeepSeek-V4.1-Flash, GPT-6.3 Astra, GPT-6.2 Sol, Kimi-K3.2-Flash, Kimi-K3.1-Pro, MiniMax-M4, Gemini 4 Neon, Gemini Helium, Gemini 4 Carbon) or wiring per-model prompt adaptation into coding agents. If paired with a general intent-clarification skill such as `prompt-tidy`, clarify intent/self-corrections first, then apply this skill for model-specific structure and guardrails. Do not use for generic one-line factual Q&A or unrelated code edits."
 ---
 

@@ -1,11 +1,11 @@
 # Model Prompt Profiles · 分模型提示词优化规则库
 
 [![Validate Profiles](https://github.com/arrry-07/model-prompt-profiles/actions/workflows/validate.yml/badge.svg)](https://github.com/arrry-07/model-prompt-profiles/actions/workflows/validate.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange.svg)](LICENSE)
 
 [English](README.md) | **简体中文**
 
-一套跨宿主的开源 **Agent Skill** 与机读真源（`profiles.json` v3），用于实现 **「一个具体型号 = 一套独立优化规则」** 的提示词改写与运行时护栏，原生提供**中英文双语规则与模板**。
+一套跨宿主的源码可用 **Agent Skill** 与机读真源（`profiles.json` v3），用于实现 **「一个具体型号 = 一套独立优化规则」** 的提示词改写与运行时护栏，原生提供**中英文双语规则与模板**。
 
 不同模型的能力特性与常见退化模式完全不同：DeepSeek-V4.1-Flash 遇到“请一步步深度思考”容易陷入犹豫打转；Kimi-K3.2-Flash 在开放提示下倾向过度解释；Gemini 4 已弃用 `temperature/top_p/top_k` 且写长方案默认过简；GPT-6.3 Astra 套用旧版 GPT-5 冗长脚手架反而拖慢表现。
 
@@ -100,4 +100,8 @@ python -B -X utf8 scripts/sync_check.py   # 可选：校验同级插件仓库的
 
 ## 许可证
 
-[MIT](LICENSE)。
+自当前版本起采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（版权声明见 [NOTICE](NOTICE)）。
+
+- **允许（免费）**：个人学习、研究、实验、业余爱好及其他非商业用途。
+- **商用与转售**：商业使用、付费分发、上架收费或闭源商用集成均需联系版权所有者（`arrry-07`）另行取得商业授权（可通过 GitHub Issue 联系）。
+- **历史提交说明**：本次变更前已发布的 MIT 历史提交，对其既得副本仍按原 MIT 协议有效。
