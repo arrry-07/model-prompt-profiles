@@ -1,58 +1,53 @@
 # MiniMax-M4 Prompt Rules & Templates
 
-> Profile ID: `minimax-m4` · Updated: 2026-12-26 · Scope: `MiniMax-M4` architecture analysis, cross-module debugging, and structured engineering reviews.
+> Profile ID: `minimax-m4` · Updated: 2026-12-26 (v3.1: keep planning inside interleaved thinking, emit numbered findings directly, and guard cross-file ripples)
 
-## 1. Evidence (Official vs. Community)
+## 1. Evidence (Official vs. Empirical)
 
-**Official Sources** (MiniMax-M4 documentation & technical release notes):
-1. **Architecture & Always-On Interleaved Thinking**: 2.74T total / 66B active MoE, 1M context window, 512K max output, Always-On Interleaved Reasoning (`low` / `medium` / `high` / `xhigh` / `max`). The model alternates between thinking and tool feedback rather than guessing everything up front, and defaults to rich prose unless an output shape is declared.
-2. **Prompt Structure Best Practices**:
-   - Separate large background blocks from instructions with `---` horizontal rules.
-   - Replace vague verbs ("take a look", "check this") with concrete, verifiable actions.
-   - Explicitly specify output format (`diff` / table / JSON / numbered checklist).
-   - Use a **two-step workflow**: concise structured plan → targeted diff or evidence-backed findings + regression checks.
-3. **Preserve Reasoning & Tool History**: Do not strip intermediate reasoning/tool turns inside multi-turn tool loops.
-4. **Sampling Defaults**: Control depth via reasoning effort rather than forcing extreme low temperatures.
+**Official Sources** (MiniMax-M4 Technical Documentation):
+1. **Always-On Interleaved Thinking**: 2.74T total / 66B active MoE with 1M context and permanently enabled adaptive interleaved thinking (`Plan -> Act -> Reflect`). Never strip thinking history between multi-turn tool calls, and use `effort` (`low`–`max`) to scale depth.
+2. **Prompt Structure**: Place static background above `---` and actionable instructions below to maximize prefix caching; replace vague verbs ("take a look") with concrete verifiable actions and declare the exact output format.
 
-**Community & Empirical Findings**:
-1. **Separate Multi-Question Prompts onto Numbered Lines**: Packing 2–3 questions into one paragraph frequently causes MiniMax to answer the first and skip secondary items.
-2. **Counter Implicit Cross-File Blindness**: Explicitly list related upstream/downstream modules or callers when requesting refactors or impact reviews.
-3. **Bound File Reads**: Instruct targeted slice reads instead of unbounded repository scans so multi-turn loops stay focused and quota-efficient.
+**Empirical A/B Findings & Community Practice**:
+1. **Do Not Force a Long Visible Plan Preamble**: Because Always-On Interleaved Thinking already consumes part of the output budget, instructing MiniMax-M4 to print a multi-point "review plan" before findings starves the actual answer under tight output budgets. Keep planning inside internal thinking and output numbered findings/edits directly.
+2. **Separate Multiple Questions onto Numbered Lines**: Packing multiple questions into a single paragraph causes secondary questions to be skipped.
+3. **Guard Cross-File Ripple Blindness**: Explicitly list direct upstream/downstream callers and ask to verify state/transaction/idempotency consistency.
+4. **Targeted Slice Reads**: Read only relevant files/slices instead of unbounded full-repository scans to control rate-limit and quota consumption.
 
-## 2. Reusable Templates — Architecture / Risk Audit (English / 中文)
+## 2. Reusable Templates — Architecture / Risk Audit
 
 ```markdown
-## Review Scope
+## Context & Scope
 - Entry files: {{ENTRY_FILES}}
-- Related upstream/downstream callers (verify cross-file impact explicitly): {{RELATED_FILES}}
-- Reading boundary: read only relevant slices from the files above; avoid unbounded full-repo scans.
+- Direct upstream/downstream callers (verify contracts & state consistency): {{RELATED_FILES}}
+- Read boundary: read targeted slices only; no unbounded full-repo scans.
 
 ---
 
-## Numbered Audit Questions (answer every item explicitly; skip none)
+## Numbered Audit Items (Keep Planning in Internal Thinking; Output Findings Directly)
 1. {{QUESTION_OR_RISK_1}}
 2. {{QUESTION_OR_RISK_2}}
 3. {{QUESTION_OR_RISK_3}}
 
 ## Output Requirements
-- Provide a brief verification plan first, then answer items 1/2/3 in order with regression check recommendations.
-- Back every finding with verbatim `file:line` evidence and classify as: Blocker / Improvement / Verified Clean.
+- Answer items 1/2/3 in order without skipping secondary items; cite verbatim `file:line`, impact, and concrete fix.
+- Classify into: Blocker / Improvement / Verified Safe; never guess without evidence.
 ```
 
 ```markdown
-## 审查对象与范围
+## 背景与审查范围
 - 核心入口：{{ENTRY_FILES}}
-- 关联上下游调用方（请显式核对联动关系）：{{RELATED_FILES}}
-- 读盘边界：仅按需精准读取上述相关代码切片，不做无边界全仓扫读。
+- 直接上下游调用方（须核对调用契约与状态一致性）：{{RELATED_FILES}}
+- 读盘边界：只读分析，仅按需精准读取相关切片，不做全仓扫读。
 
 ---
 
-## 请逐条编号核查并回应（每项独立作答，不得遗漏）
+## 请逐条编号直接作答（规划留在内部交错思考，正文不先写长计划）
 1. {{QUESTION_OR_RISK_1}}
 2. {{QUESTION_OR_RISK_2}}
 3. {{QUESTION_OR_RISK_3}}
 
 ## 输出要求
-- 先给简短核查计划，再按 1/2/3 编号逐项输出结论与回归检查建议。
-- 每条结论必须附真实 `文件:行号` 证据，区分：阻断级风险 / 需改进项 / 已核实无问题项。
+- 严格按 1/2/3 编号逐项输出，每条附真实 `文件:行号` 证据、影响面与具体改法。
+- 区分：阻断级风险 / 需改进项 / 已核实无问题项；无证据不猜测。
 ```

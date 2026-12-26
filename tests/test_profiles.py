@@ -82,7 +82,7 @@ class ModelPromptProfilesTests(unittest.TestCase):
             )
             self.assertIsNotNone(first_en)
             ctx_en = first_en["hookSpecificOutput"]["additionalContext"]
-            self.assertIn("Do not overthink", ctx_en)
+            self.assertIn("mentally simulating the whole project", ctx_en)
 
             # Same session + same model -> suppressed.
             second = hook.build_hook_output(
@@ -113,7 +113,7 @@ class ModelPromptProfilesTests(unittest.TestCase):
                 state_dir=state_dir,
             )
             self.assertIsNotNone(after_compact)
-            self.assertIn("不要过度思考", after_compact["hookSpecificOutput"]["additionalContext"])
+            self.assertIn("不在脑内预演全项目", after_compact["hookSpecificOutput"]["additionalContext"])
 
             # If old compaction scrolls out of tail window (boundary == ""), do NOT spuriously re-inject.
             transcript.write_text(
@@ -224,7 +224,7 @@ class ModelPromptProfilesTests(unittest.TestCase):
             )
             self.assertEqual(ok.returncode, 0)
             parsed = json.loads(ok.stdout.decode("utf-8"))
-            self.assertIn("不要过度思考", parsed["hookSpecificOutput"]["additionalContext"])
+            self.assertIn("不在脑内预演全项目", parsed["hookSpecificOutput"]["additionalContext"])
 
 
 if __name__ == "__main__":
