@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate profiles.json structure, regexes, reference links, and anti-misrouting invariants."""
+"""Validate profiles.json against schema invariants, regex safety, reference links, and anti-misrouting probes."""
 from __future__ import annotations
 
 import json
@@ -14,15 +14,66 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DOC_RE = re.compile(r"^references/[a-z0-9._-]+\.md$")
 PRIVATE_LEAK_RE = re.compile(
-    r"(?:C:/Users/|D:/codex|Administrator|cc-deepseek|flash-text|kmodel_latest|workbuddy|sk-[a-zA-Z0-9]{16,})",
+    r"(?:C:/Users/|D:/codex|Administrator|cc-deepseek|flash-text|kmodel(?:_latest)?|workbuddy|5h\s*额度|L2\s*终审|本机实证|sk-[a-zA-Z0-9]{16,})",
     re.IGNORECASE,
 )
 
-UNMATCHED_PROBES = [
+ALLOWED_ROOT_KEYS = {"$schema", "version", "updated", "profiles"}
+ALLOWED_PROFILE_KEYS = {
+    "id",
+    "label",
+    "doc",
+    "match_patterns",
+    "explicit_draft_patterns",
+    "sources",
+    "runtime_guardrail",
+    "runtime_guardrail_zh",
+    "style_rules",
+    "style_rules_zh",
+    "guardrail_rules",
+    "guardrail_rules_zh",
+}
+ALLOWED_SOURCES_KEYS = {"official", "community"}
+
+UNMATCHED_MODEL_PROBES = [
     "GPT-5 Turbo, Codex",
     "gpt-5-mini",
     "Gemini Hydrogen, Antigravity",
     "Unknown Model, Codex",
+    "DeepSeek-R1",
+    "DeepSeek-V3",
+    "Codex",
+]
+
+FALSE_POSITIVE_DRAFT_PROBES = [
+    "用 M4 MacBook 编译这个项目",
+    "给 M4 芯片优化一下 SIMD",
+    "针对 Cortex-M4 调优内存占用",
+    "用 Neon Postgres 建一张用户表",
+    "Build a schema for Neon database migrations",
+    "用 Sol 钱包签名交易",
+    "Write a parser for SOL token transfers",
+    "用 Carbon 组件库搭一个后台表格",
+    "Fix why my Carbon Design table flickers",
+    "用 Astra 数据库存向量索引",
+    "Check latency for Astra DB queries",
+    "给 DeepSeek R1 优化这段推理提示词",
+    "Optimize this prompt for deepseek-v3",
+    "给 DeepSeek Coder 写一条补全提示词",
+    "调用 neon 接口时超时了",
+    "使用 sol 合约报错了",
+    "通用 deepseek 接口封装",
+]
+
+POSITIVE_DRAFT_PROBES = [
+    ("帮我给 DeepSeek 优化这段排障提示词", "deepseek-v4.1-flash"),
+    ("Optimize this debugging prompt for DeepSeek-V4.1-Flash-1214", "deepseek-v4.1-flash"),
+    ("帮我给 GPT-6.2 Sol 优化一段代码审查提示词", "gpt-6.2-sol"),
+    ("给 Neon 写一段架构提示词", "gemini-4-neon"),
+    ("面向 Gemini Helium 优化这个只读摸底提示词", "gemini-helium"),
+    ("给 MiniMax-M4 写一段跨文件审查提示词", "minimax-m4"),
+    ("给 Kimi-K3.2-Flash 优化抽取提示词", "kimi-k3.2-flash"),
+    ("Optimize this prompt for Kimi Pro", "kimi-k3.1-pro"),
 ]
 
 
@@ -34,6 +85,16 @@ def match_profile(label: str, profiles: list[dict]) -> dict | None:
     return None
 
 
+def match_explicit_draft(draft: str, profiles: list[dict]) -> dict | None:
+    best: tuple[int, dict] | None = None
+    for profile in profiles:
+        for pat in profile.get("explicit_draft_patterns", []):
+            for m in re.finditer(pat, draft, re.IGNORECASE):
+                if best is None or m.start() >= best[0]:
+                    best = (m.start(), profile)
+    return best[1] if best else None
+
+
 def validate(root: Path = ROOT) -> list[str]:
     errors: list[str] = []
     profiles_file = root / "profiles.json"
@@ -41,12 +102,19 @@ def validate(root: Path = ROOT) -> list[str]:
         return [f"Missing {profiles_file}"]
 
     try:
-        data = json.loads(profiles_file.read_text(encoding="utf-8"))
+        data = json.loads(profiles_file.read_text(encoding="utf-8-sig"))
     except Exception as exc:
         return [f"Invalid JSON in profiles.json: {exc}"]
 
-    if data.get("version") != 2:
-        errors.append(f"Expected version == 2, got {data.get('version')!r}")
+    if not isinstance(data, dict):
+        return ["Root JSON value must be an object"]
+
+    extra_root = set(data.keys()) - ALLOWED_ROOT_KEYS
+    if extra_root:
+        errors.append(f"Unexpected root keys (schema additionalProperties=false): {sorted(extra_root)}")
+
+    if data.get("version") != 3:
+        errors.append(f"Expected version == 3, got {data.get('version')!r}")
     if not isinstance(data.get("updated"), str) or not DATE_RE.match(data["updated"]):
         errors.append(f"Invalid updated date: {data.get('updated')!r}")
 
@@ -61,6 +129,10 @@ def validate(root: Path = ROOT) -> list[str]:
         if not isinstance(p, dict):
             errors.append(f"{ctx}: must be an object")
             continue
+        extra_keys = set(p.keys()) - ALLOWED_PROFILE_KEYS
+        if extra_keys:
+            errors.append(f"{ctx}: unexpected keys {sorted(extra_keys)}")
+
         pid = p.get("id")
         if not isinstance(pid, str) or not ID_RE.match(pid):
             errors.append(f"{ctx}: invalid id {pid!r}")
@@ -88,6 +160,8 @@ def validate(root: Path = ROOT) -> list[str]:
                 if not isinstance(pat, str) or len(pat) < 2:
                     errors.append(f"{ctx}: invalid pattern in {field}: {pat!r}")
                     continue
+                if len(pat) > 300:
+                    errors.append(f"{ctx}: pattern in {field} exceeds 300 chars ({len(pat)})")
                 try:
                     re.compile(pat, re.IGNORECASE)
                 except re.error as exc:
@@ -97,31 +171,48 @@ def validate(root: Path = ROOT) -> list[str]:
         if not isinstance(sources, dict):
             errors.append(f"{ctx}: missing sources object")
         else:
+            extra_src = set(sources.keys()) - ALLOWED_SOURCES_KEYS
+            if extra_src:
+                errors.append(f"{ctx}: unexpected sources keys {sorted(extra_src)}")
             for kind in ("official", "community"):
                 items = sources.get(kind)
                 if not isinstance(items, list) or not items or not all(isinstance(s, str) and len(s.strip()) >= 10 for s in items):
                     errors.append(f"{ctx}: sources.{kind} must be a non-empty list of descriptive strings")
 
-        guardrail = p.get("runtime_guardrail")
-        if not isinstance(guardrail, str) or len(guardrail.strip()) < 20:
-            errors.append(f"{ctx}: runtime_guardrail must be >= 20 chars")
+        for gfield in ("runtime_guardrail", "runtime_guardrail_zh"):
+            guardrail = p.get(gfield)
+            if not isinstance(guardrail, str) or len(guardrail.strip()) < 20:
+                errors.append(f"{ctx}: {gfield} must be >= 20 chars")
 
-        rules = p.get("enhancer_rules")
-        if not isinstance(rules, list) or len(rules) < 2 or not all(isinstance(r, str) and len(r.strip()) >= 20 for r in rules):
-            errors.append(f"{ctx}: enhancer_rules must contain >= 2 descriptive rules")
+        for rfield in ("style_rules", "style_rules_zh", "guardrail_rules", "guardrail_rules_zh"):
+            rules = p.get(rfield)
+            if not isinstance(rules, list) or not rules or not all(isinstance(r, str) and len(r.strip()) >= 20 for r in rules):
+                errors.append(f"{ctx}: {rfield} must contain >= 1 descriptive rule (>= 20 chars)")
 
-    for probe in UNMATCHED_PROBES:
+    for probe in UNMATCHED_MODEL_PROBES:
         hit = match_profile(probe, profiles)
         if hit is not None:
-            errors.append(f"Anti-misrouting violation: {probe!r} matched {hit.get('id')!r}")
+            errors.append(f"Anti-misrouting violation (match_patterns): {probe!r} matched {hit.get('id')!r}")
+
+    for probe in FALSE_POSITIVE_DRAFT_PROBES:
+        hit = match_explicit_draft(probe, profiles)
+        if hit is not None:
+            errors.append(f"False-positive violation (explicit_draft_patterns): {probe!r} matched {hit.get('id')!r}")
+
+    for probe, expected_id in POSITIVE_DRAFT_PROBES:
+        hit = match_explicit_draft(probe, profiles)
+        if hit is None or hit.get("id") != expected_id:
+            errors.append(
+                f"Positive draft probe failed: {probe!r} expected {expected_id!r}, got {hit.get('id') if hit else None!r}"
+            )
 
     # Check all tracked public text files for accidental private local leaks.
     for path in sorted(root.rglob("*")):
         if not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts:
             continue
-        if path.name == "validate_profiles.py":
+        if path.name in {"validate_profiles.py", "sync_check.py"}:
             continue
-        if path.suffix.lower() not in {".md", ".json", ".py", ".txt"}:
+        if path.suffix.lower() not in {".md", ".json", ".py", ".txt", ".yml", ".yaml"}:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         m = PRIVATE_LEAK_RE.search(text)
@@ -138,8 +229,11 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    data = json.loads(PROFILES_PATH.read_text(encoding="utf-8"))
-    print(f"[PASS] Validated {len(data['profiles'])} concrete model profiles in {PROFILES_PATH.name} (0 leaks, 0 misroutes).")
+    data = json.loads(PROFILES_PATH.read_text(encoding="utf-8-sig"))
+    print(
+        f"[PASS] Validated {len(data['profiles'])} concrete model profiles (v{data['version']}) "
+        f"in {PROFILES_PATH.name} (0 schema errors, 0 leaks, 0 misroutes)."
+    )
     return 0
 
 

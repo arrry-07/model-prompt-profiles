@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/arrry-07/model-prompt-profiles/blob/main/profiles.schema.json",
-  "title": "Model Prompt Profiles Catalog",
+  "title": "Model Prompt Profiles Catalog (v3)",
   "type": "object",
   "required": ["version", "updated", "profiles"],
   "properties": {
     "$schema": { "type": "string" },
-    "version": { "type": "integer", "const": 2 },
+    "version": { "type": "integer", "const": 3 },
     "updated": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
     "profiles": {
       "type": "array",
@@ -21,7 +21,11 @@
           "explicit_draft_patterns",
           "sources",
           "runtime_guardrail",
-          "enhancer_rules"
+          "runtime_guardrail_zh",
+          "style_rules",
+          "style_rules_zh",
+          "guardrail_rules",
+          "guardrail_rules_zh"
         ],
         "properties": {
           "id": {
@@ -57,9 +61,25 @@
             "additionalProperties": false
           },
           "runtime_guardrail": { "type": "string", "minLength": 20 },
-          "enhancer_rules": {
+          "runtime_guardrail_zh": { "type": "string", "minLength": 20 },
+          "style_rules": {
             "type": "array",
-            "minItems": 2,
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 20 }
+          },
+          "style_rules_zh": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 20 }
+          },
+          "guardrail_rules": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 20 }
+          },
+          "guardrail_rules_zh": {
+            "type": "array",
+            "minItems": 1,
             "items": { "type": "string", "minLength": 20 }
           }
         },

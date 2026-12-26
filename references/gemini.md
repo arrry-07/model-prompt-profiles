@@ -7,7 +7,7 @@
 **First-Party Official Sources**:
 - `https://antigravity.google/docs/models.md`
 - `https://aistudio.google.com/docs/whats-new-gemini-4-neon.md` / `whats-new-gemini-helium.md` / `choosing-a-model.md`
-- `https://ai.google.dev/gemini-api/docs/prompting-strategies` & `thinking`
+- `https://ai.google.dev/gemini-api/docs/prompting-strategies`, `thinking`, and `structured-outputs`
 
 | Profile ID | Model | Thinking Levels (default bold) | Primary Strengths |
 | --- | --- | --- | --- |
@@ -19,9 +19,10 @@
 1. **Deprecated Sampling Parameters**: All Gemini 4 and 3.5+ Flash models deprecated `temperature`, `top_p`, and `top_k` (silently ignored in-range; out-of-range or Interactions API `top_k` errors `400`). Control behavior via `thinking_level`, prompt clarity, and schemas.
 2. **Avoid `xhigh` on Simple Tasks**: `max_output_tokens` includes thinking tokens; using `xhigh` on simple extraction or formatting causes overthinking and output truncation.
 3. **95% Implicit Prefix Caching (No Explicit Cache)**: Explicit `cachedContents` is retired on Gemini 4; prompts ≥4,096 tokens automatically get 95% implicit prefix cache hits when static instructions stay stable at the top.
-4. **Static Context First + Trailing Anchor**: Put large context/files first, task instructions at the end, bridged with a phrase like `"Based on the materials above..."`.
-5. **Concise Output by Default**: Gemini 3/4 defaults to terse responses; explicitly state verbosity when full detail is required.
-6. **Native Tool Schemas Only**: Never instruct the model via prose to emit pseudo-JSON tool calls without declared native tools (`MALFORMED_FUNCTION_CALL`).
+4. **Static Context First + Trailing Anchor**: Put large context/files first, task instructions at the end, bridged with `"Based on the materials above..."` / `"基于以上材料……"`.
+5. **Structured Outputs**: When using the Gemini API for JSON extraction, prefer native `response_mime_type: "application/json"` + `response_schema` (with `propertyOrdering` if order matters) rather than duplicating giant schemas in prose.
+6. **Concise Output by Default**: Gemini 3/4 defaults to terse responses; explicitly state verbosity when full detail is required.
+7. **Native Tool Schemas Only**: Never instruct the model via prose to emit pseudo-JSON tool calls without declared native tools (`MALFORMED_FUNCTION_CALL`).
 
 ## 2. Community & Empirical Findings
 
@@ -34,7 +35,7 @@ Sources: `r/Bard`, `r/GeminiAI`, `r/LocalLLaMA`, Hacker News, Phil Schmid prompt
 
 ## 3. Reusable Templates
 
-### `gemini-4-neon` — Multi-File Engineering / Review (Flat 1-Level XML)
+### `gemini-4-neon` — Multi-File Engineering / Review (English / 中文)
 
 ```xml
 <prompt>
@@ -63,7 +64,43 @@ Verification: Include exact commands, raw tail outputs, and any untested scope.
 </prompt>
 ```
 
-### `gemini-helium` — Fast Targeted Task / Read-Only Exploration
+```xml
+<提示词>
+<输入>
+工作目录：{{WORKDIR}}
+核心入口与相关文件：{{FILES}}
+背景与现象：{{CONTEXT}}
+</输入>
+
+<权限>
+- 可改：{{ALLOWED_SCOPE}}
+- 禁碰：{{FORBIDDEN_SCOPE}}
+</权限>
+
+<约束>
+- 事实与源码证据优先于迎合：动手前先读真实文件，前提有误直接指出并给依据。
+- 按正向最小路径实现，不堆无依据的过度防御补丁。
+- 同一报错连败 2 次立即换假设或汇报阻塞。
+</约束>
+
+<任务>
+基于以上材料，完成目标：{{GOAL}}
+详略要求：{{简明直给结论 / 不摘要、不省略实现，完整展开}}
+验收标准：附真实命令与末尾原始输出，未实测项单列。
+</任务>
+</提示词>
+```
+
+### `gemini-helium` — Fast Targeted Task / Read-Only Exploration (English / 中文)
+
+```markdown
+Goal: {{GOAL}}
+Scope: {{FILES_OR_DIR}} (read-only / edit only specified files)
+Requirements:
+- Facts over agreement; all `file:line` citations must come verbatim from real tool outputs—never estimate.
+- When screenshots or PDFs are attached, map visual elements explicitly to target source components.
+- Pivot hypothesis or report blockers after 2 consecutive identical failures; keep output under {{LIMIT}}.
+```
 
 ```markdown
 目标：{{GOAL}}
@@ -74,7 +111,19 @@ Verification: Include exact commands, raw tail outputs, and any untested scope.
 - 同一报错连败 2 次立刻换假设或汇报阻塞；输出控制在 {{LIMIT}} 以内。
 ```
 
-### `gemini-4-carbon` — Deep Verification / Hard Bug Investigation
+### `gemini-4-carbon` — Deep Verification / Hard Bug Investigation (English / 中文)
+
+```markdown
+# Symptom & Eliminated Hypotheses
+- Symptom: {{SYMPTOM}}
+- Eliminated failed hypotheses: {{ELIMINATED_HYPOTHESES}}
+- Hard invariants: {{INVARIANTS}}
+- Deterministic verification script: {{VERIFY_SCRIPT}}
+
+# Task
+Based on the materials above, independently verify all premises, isolate the root cause with edge-case counterexamples, and propose the minimal safe fix.
+Output requirements: provide the complete evidence chain (`file:line`, reproduction/regression test outputs, and residual risks) without omitting key reasoning.
+```
 
 ```markdown
 # 问题与已排除假设
@@ -85,5 +134,5 @@ Verification: Include exact commands, raw tail outputs, and any untested scope.
 
 # 任务
 基于以上材料，先独立核实前提并构造边界反例定位根因，再给出最小安全修复。
-输出要求：提供完整证据链（文件:行号、复现与回归测试结果、残余风险），不省略关键推理依据。
+输出要求：提供完整证据链（`文件:行号`、复现与回归测试结果、残余风险），不省略关键推理依据。
 ```

@@ -17,9 +17,27 @@
 **Community & Empirical Findings**:
 1. **Separate Multi-Question Prompts onto Numbered Lines**: Packing 2–3 questions into one paragraph frequently causes MiniMax to answer the first and skip secondary items.
 2. **Counter Implicit Cross-File Blindness**: Explicitly list related upstream/downstream modules or callers when requesting refactors or impact reviews.
-3. **Bound File Reads to Prevent Quota 429s**: High-speed agentic loops can burn sliding-window quotas quickly; instruct targeted slice reads instead of unbounded repository scans.
+3. **Bound File Reads**: Instruct targeted slice reads instead of unbounded repository scans so multi-turn loops stay focused and quota-efficient.
 
-## 2. Reusable Template — Architecture / Risk Audit
+## 2. Reusable Templates — Architecture / Risk Audit (English / 中文)
+
+```markdown
+## Review Scope
+- Entry files: {{ENTRY_FILES}}
+- Related upstream/downstream callers (verify cross-file impact explicitly): {{RELATED_FILES}}
+- Reading boundary: read only relevant slices from the files above; avoid unbounded full-repo scans.
+
+---
+
+## Numbered Audit Questions (answer every item explicitly; skip none)
+1. {{QUESTION_OR_RISK_1}}
+2. {{QUESTION_OR_RISK_2}}
+3. {{QUESTION_OR_RISK_3}}
+
+## Output Requirements
+- Provide a brief verification plan first, then answer items 1/2/3 in order with regression check recommendations.
+- Back every finding with verbatim `file:line` evidence and classify as: Blocker / Improvement / Verified Clean.
+```
 
 ```markdown
 ## 审查对象与范围

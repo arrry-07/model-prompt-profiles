@@ -1,3 +1,6 @@
+import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -29,6 +32,7 @@ class ModelPromptProfilesTests(unittest.TestCase):
             ("Kimi-K3.1-Pro", "kimi-k3.1-pro"),
             ("MiniMax-M4", "minimax-m4"),
             ("Gemini 4 Neon", "gemini-4-neon"),
+            ("Gemini 4.0 Neon", "gemini-4-neon"),
             ("Gemini Helium", "gemini-helium"),
             ("Gemini 4 Carbon", "gemini-4-carbon"),
         ]
@@ -38,44 +42,189 @@ class ModelPromptProfilesTests(unittest.TestCase):
                 self.assertIsNotNone(matched)
                 self.assertEqual(matched["id"], expected_id)
 
-    def test_strict_anti_misrouting(self):
+    def test_strict_anti_misrouting_and_draft_false_positives(self):
         profiles = hook.load_profiles(ROOT / "profiles.json")
-        for label in ("GPT-5 Turbo", "gpt-5.1", "Gemini Hydrogen", "Codex", "Unknown Model"):
-            with self.subTest(label=label):
+        for label in validator.UNMATCHED_MODEL_PROBES:
+            with self.subTest(model=label):
                 self.assertIsNone(hook.match_model(label, profiles))
+        for draft in validator.FALSE_POSITIVE_DRAFT_PROBES:
+            with self.subTest(draft=draft):
+                self.assertIsNone(validator.match_explicit_draft(draft, profiles))
+        # Multi-mention draft picks the final explicit target instead of array index 0.
+        multi = validator.match_explicit_draft(
+            "把原来给 DeepSeek 写的提示词改成给 Kimi-K3.1-Pro 用",
+            profiles,
+        )
+        self.assertIsNotNone(multi)
+        self.assertEqual(multi["id"], "kimi-k3.1-pro")
 
-    def test_hook_injects_once_per_session_and_reinjects_on_model_switch(self):
+    def test_hook_dedup_switch_compaction_and_bilingual_selection(self):
         profiles = hook.load_profiles(ROOT / "profiles.json")
         with tempfile.TemporaryDirectory() as tmp:
-            state_dir = Path(tmp)
-            first = hook.build_hook_output(
-                {"session_id": "sess-1", "model": "deepseek-v4.1-flash-1214"},
+            state_dir = Path(tmp) / "state"
+            transcript = Path(tmp) / "codex.jsonl"
+            transcript.write_text(
+                json.dumps({"type": "turn_context", "payload": {"model": "deepseek-v4.1-flash-1214"}}) + "\n",
+                encoding="utf-8",
+            )
+
+            # English prompt selects English runtime_guardrail.
+            first_en = hook.build_hook_output(
+                {
+                    "hook_event_name": "UserPromptSubmit",
+                    "session_id": "sess-1",
+                    "transcript_path": str(transcript),
+                    "prompt": "Fix the race condition in auth.ts",
+                },
                 "codex",
                 profiles=profiles,
                 state_dir=state_dir,
             )
-            self.assertIsNotNone(first)
-            ctx = first["hookSpecificOutput"]["additionalContext"]
-            self.assertIn("不要过度思考", ctx)
+            self.assertIsNotNone(first_en)
+            ctx_en = first_en["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("Do not overthink", ctx_en)
 
-            # Same session + same model -> suppressed (no duplicate injection).
+            # Same session + same model -> suppressed.
             second = hook.build_hook_output(
-                {"session_id": "sess-1", "model": "deepseek-v4.1-flash-1214"},
+                {
+                    "hook_event_name": "UserPromptSubmit",
+                    "session_id": "sess-1",
+                    "transcript_path": str(transcript),
+                    "prompt": "Run the tests",
+                },
                 "codex",
                 profiles=profiles,
                 state_dir=state_dir,
             )
             self.assertIsNone(second)
 
-            # Same session + switched model -> re-injects new concrete model's guardrail.
+            # Compaction event triggers re-injection (and Chinese prompt picks Chinese guardrail).
+            with transcript.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"type": "compacted", "timestamp": "2026-12-26T05:00:00Z"}) + "\n")
+            after_compact = hook.build_hook_output(
+                {
+                    "hook_event_name": "UserPromptSubmit",
+                    "session_id": "sess-1",
+                    "transcript_path": str(transcript),
+                    "prompt": "继续排查登录竞态",
+                },
+                "codex",
+                profiles=profiles,
+                state_dir=state_dir,
+            )
+            self.assertIsNotNone(after_compact)
+            self.assertIn("不要过度思考", after_compact["hookSpecificOutput"]["additionalContext"])
+
+            # If old compaction scrolls out of tail window (boundary == ""), do NOT spuriously re-inject.
+            transcript.write_text(
+                json.dumps({"type": "turn_context", "payload": {"model": "deepseek-v4.1-flash-1214"}}) + "\n",
+                encoding="utf-8",
+            )
+            aged = hook.build_hook_output(
+                {
+                    "hook_event_name": "UserPromptSubmit",
+                    "session_id": "sess-1",
+                    "transcript_path": str(transcript),
+                    "prompt": "继续",
+                },
+                "codex",
+                profiles=profiles,
+                state_dir=state_dir,
+            )
+            self.assertIsNone(aged)
+
+            # Mid-session model switch re-injects new model guardrail.
             switched = hook.build_hook_output(
-                {"session_id": "sess-1", "model": "kimi-k3.2-flash"},
+                {
+                    "hook_event_name": "UserPromptSubmit",
+                    "session_id": "sess-1",
+                    "model": "kimi-k3.2-flash",
+                    "prompt": "修单测",
+                },
                 "codex",
                 profiles=profiles,
                 state_dir=state_dir,
             )
             self.assertIsNotNone(switched)
             self.assertIn("严禁修改、跳过或删除已有测试", switched["hookSpecificOutput"]["additionalContext"])
+
+    def test_hook_guards_slash_subagent_sidechain_and_toml_sections(self):
+        profiles = hook.load_profiles(ROOT / "profiles.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            state_dir = fake_home / "state"
+
+            # Slash command and subagent are skipped.
+            self.assertIsNone(
+                hook.build_hook_output(
+                    {"session_id": "s2", "model": "deepseek-v4.1-flash", "prompt": "  /compact"},
+                    "codex",
+                    profiles=profiles,
+                    state_dir=state_dir,
+                )
+            )
+            self.assertIsNone(
+                hook.build_hook_output(
+                    {"session_id": "s2", "agent_id": "sub-1", "model": "deepseek-v4.1-flash", "prompt": "hi"},
+                    "codex",
+                    profiles=profiles,
+                    state_dir=state_dir,
+                )
+            )
+
+            # TOML parser reads top-level model only, ignoring [profiles.*].
+            toml_text = '[profiles.fast]\nmodel = "deepseek-v4.1-flash"\n'
+            self.assertEqual(hook._parse_top_level_toml_model(toml_text), "")
+            toml_top = '# comment\nmodel = "gpt-6.2-sol"\n[profiles.alt]\nmodel = "kimi-k3.2-flash"\n'
+            self.assertEqual(hook._parse_top_level_toml_model(toml_top), "gpt-6.2-sol")
+
+            # Claude transcript ignores isSidechain and <synthetic>, and deduplicates already-injected context.
+            ct = fake_home / "claude.jsonl"
+            ct.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"type": "assistant", "message": {"model": "kimi-k3.1-pro"}}),
+                        json.dumps({"type": "assistant", "isSidechain": True, "message": {"model": "deepseek-v4.1-flash"}}),
+                        json.dumps({"type": "assistant", "message": {"model": "<synthetic>"}}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            m, b, inj = hook._claude_state_from_transcript(ct)
+            self.assertEqual(m, "kimi-k3.1-pro")
+            self.assertEqual(b, "")
+            self.assertEqual(inj, set())
+
+    def test_hook_cli_utf8_and_malformed_json(self):
+        script = str(ROOT / "scripts" / "model_profile_hook.py")
+        # Malformed stdin returns valid {} JSON with exit 0.
+        bad = subprocess.run(
+            [sys.executable, "-B", script, "codex"],
+            input=b"{not-valid-json",
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(bad.returncode, 0)
+        self.assertEqual(json.loads(bad.stdout.decode("utf-8")), {})
+
+        # Valid Chinese prompt outputs UTF-8 JSON with Chinese guardrail cleanly even without -X utf8.
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**os.environ, "LOCALAPPDATA": tmp, "XDG_STATE_HOME": tmp}
+            payload = json.dumps(
+                {"session_id": "cli-test", "model": "deepseek-v4.1-flash-1214", "prompt": "修一下报错"},
+                ensure_ascii=False,
+            ).encode("utf-8")
+            ok = subprocess.run(
+                [sys.executable, "-B", script, "codex"],
+                input=payload,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(ok.returncode, 0)
+            parsed = json.loads(ok.stdout.decode("utf-8"))
+            self.assertIn("不要过度思考", parsed["hookSpecificOutput"]["additionalContext"])
 
 
 if __name__ == "__main__":
