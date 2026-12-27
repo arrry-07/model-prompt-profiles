@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import model_profile_hook as hook  # noqa: E402
+import sync_check  # noqa: E402
 import validate_profiles as validator  # noqa: E402
 
 
@@ -225,6 +226,58 @@ class ModelPromptProfilesTests(unittest.TestCase):
             self.assertEqual(ok.returncode, 0)
             parsed = json.loads(ok.stdout.decode("utf-8"))
             self.assertIn("不在脑内预演全项目", parsed["hookSpecificOutput"]["additionalContext"])
+
+    def test_validator_enforces_600_char_rule_limit_and_sync_check_scans_page_and_tests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ref_dir = root / "references"
+            ref_dir.mkdir()
+            (ref_dir / "demo.md").write_text("# demo\n", encoding="utf-8")
+            oversized = {
+                "version": 3,
+                "updated": "2026-12-27",
+                "profiles": [
+                    {
+                        "id": "demo-model",
+                        "label": "Demo Model",
+                        "doc": "references/demo.md",
+                        "match_patterns": ["demo-model"],
+                        "explicit_draft_patterns": [],
+                        "sources": {
+                            "official": ["Official docs for demo model behavior."],
+                            "community": ["Community notes for demo model usage."],
+                        },
+                        "runtime_guardrail": "Valid English guardrail text over twenty characters.",
+                        "runtime_guardrail_zh": "有效的中文行为护栏文本，长度超过二十个字符。",
+                        "style_rules": ["x" * (validator.MAX_RULE_CHARS + 1)],
+                        "style_rules_zh": ["有效的中文风格规则文本，长度超过二十个字符。"],
+                        "guardrail_rules": ["Valid English guardrail rule text over twenty chars."],
+                        "guardrail_rules_zh": ["有效的中文护栏规则文本，长度超过二十个字符。"],
+                    }
+                ],
+            }
+            (root / "profiles.json").write_text(json.dumps(oversized, ensure_ascii=False), encoding="utf-8")
+            errs = validator.validate(root)
+            self.assertTrue(any("exceeds 600 chars" in e for e in errs), f"Expected >600 error, got: {errs}")
+
+            # sync_check must detect private routing aliases leaked into page/ or tests/.
+            fake_plugin = root / "fake-plugin"
+            (fake_plugin / "src").mkdir(parents=True)
+            (fake_plugin / "page").mkdir(parents=True)
+            (fake_plugin / "tests").mkdir(parents=True)
+            (fake_plugin / "src" / "model-profiles.ts").write_text(
+                "export const SYNCED_PROFILES_UPDATED = '2026-12-27'; const id = 'demo-model';",
+                encoding="utf-8",
+            )
+            (fake_plugin / "page" / "booster.js").write_text("const ok = /demo-model/i;\n", encoding="utf-8")
+            self.assertEqual(
+                sync_check.check_target("fake-plugin", fake_plugin / "src" / "model-profiles.ts", ["demo-model"], "2026-12-27", fake_plugin),
+                [],
+            )
+            bad_token = "-".join(["flash", "text"])
+            (fake_plugin / "page" / "booster.js").write_text(f"const bad = /{bad_token}/i;\n", encoding="utf-8")
+            leaks = sync_check.check_target("fake-plugin", fake_plugin / "src" / "model-profiles.ts", ["demo-model"], "2026-12-27", fake_plugin)
+            self.assertTrue(any("page/booster.js" in e for e in leaks), f"Expected page leak error, got: {leaks}")
 
 
 if __name__ == "__main__":

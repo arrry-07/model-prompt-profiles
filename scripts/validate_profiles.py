@@ -13,8 +13,9 @@ PROFILES_PATH = ROOT / "profiles.json"
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DOC_RE = re.compile(r"^references/[a-z0-9._-]+\.md$")
+MAX_RULE_CHARS = 600
 PRIVATE_LEAK_RE = re.compile(
-    r"(?:C:/Users/|D:/codex|Administrator|cc-deepseek|flash-text|kmodel(?:_latest)?|workbuddy|5h\s*额度|L2\s*终审|本机实证|sk-[a-zA-Z0-9]{16,})",
+    r"(?:C:/Users/|D:/codex|Administrator|cc-deepseek|flash-text|flash\s*文本快处理|\bkmodel(?:_latest)?\b|workbuddy|5h\s*额度|L2\s*终审|本机实证|sk-[a-zA-Z0-9]{16,})",
     re.IGNORECASE,
 )
 
@@ -183,11 +184,17 @@ def validate(root: Path = ROOT) -> list[str]:
             guardrail = p.get(gfield)
             if not isinstance(guardrail, str) or len(guardrail.strip()) < 20:
                 errors.append(f"{ctx}: {gfield} must be >= 20 chars")
+            elif len(guardrail.strip()) > MAX_RULE_CHARS:
+                errors.append(f"{ctx}: {gfield} exceeds {MAX_RULE_CHARS} chars ({len(guardrail.strip())})")
 
         for rfield in ("style_rules", "style_rules_zh", "guardrail_rules", "guardrail_rules_zh"):
             rules = p.get(rfield)
             if not isinstance(rules, list) or not rules or not all(isinstance(r, str) and len(r.strip()) >= 20 for r in rules):
                 errors.append(f"{ctx}: {rfield} must contain >= 1 descriptive rule (>= 20 chars)")
+            else:
+                for ridx, rval in enumerate(rules):
+                    if len(rval.strip()) > MAX_RULE_CHARS:
+                        errors.append(f"{ctx}: {rfield}[{ridx}] exceeds {MAX_RULE_CHARS} chars ({len(rval.strip())})")
 
     for probe in UNMATCHED_MODEL_PROBES:
         hit = match_profile(probe, profiles)
